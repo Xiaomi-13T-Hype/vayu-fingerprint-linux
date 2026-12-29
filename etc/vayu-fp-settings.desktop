@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Отпечаток пальца
+Name[en]=Fingerprint
+Comment=Запись, проверка и удаление отпечатка пальца (Poco X3 Pro)
+Exec=/usr/local/bin/vayu-fp-settings
+Icon=fingerprint
+Terminal=false
+Type=Application
+Categories=Settings;HardwareSettings;System;
+Keywords=fingerprint;отпечаток;сканер;палец;биометрия;

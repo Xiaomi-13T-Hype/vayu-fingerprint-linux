@@ -1,0 +1,12 @@
+*.o
+*.ko
+*.so
+*.bin
+*.mod*
+*.cmd
+*.order
+Module.symvers
+build/
+templates/
+*.log
+__pycache__/

@@ -1,0 +1,193 @@
+--- /home/Ximi/vayu-mx-linux/linux-liquorix-7.1/drivers/firmware/qcom/qcom_scm.c.orig	2026-12-29 01:59:46.513252692 +0400
++++ /home/Ximi/vayu-mx-linux/linux-liquorix-7.1/drivers/firmware/qcom/qcom_scm.c	2026-12-29 20:02:39.193761762 +0400
+@@ -113,7 +113,10 @@
+ 
+ enum qcom_scm_qseecom_tz_cmd_app {
+ 	QSEECOM_TZ_CMD_APP_SEND			= 1,
++	QSEECOM_TZ_CMD_APP_START		= 1,
++	QSEECOM_TZ_CMD_APP_SHUTDOWN		= 2,
+ 	QSEECOM_TZ_CMD_APP_LOOKUP		= 3,
++	QSEECOM_TZ_CMD_APP_REGION_NOTIFY	= 5,
+ };
+ 
+ enum qcom_scm_qseecom_tz_cmd_info {
+@@ -2282,6 +2285,115 @@
+ }
+ EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_send);
+ 
++int qcom_scm_qseecom_app_start(u32 mdt_len, u32 img_len, phys_addr_t phys_addr,
++			       u32 *app_id, u64 *result, u64 *resp_type)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = QSEECOM_TZ_CMD_APP_START;
++	desc.arginfo = QCOM_SCM_ARGS(3, QCOM_SCM_VAL, QCOM_SCM_VAL,
++				     QCOM_SCM_VAL);
++	desc.args[0] = mdt_len;
++	desc.args[1] = img_len;
++	desc.args[2] = phys_addr;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	if (result)
++		*result = res.result;
++	if (resp_type)
++		*resp_type = res.resp_type;
++	if (status)
++		return status;
++	if (res.result != QSEECOM_RESULT_SUCCESS)
++		return -EIO;
++	if (app_id)
++		*app_id = res.data;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_start);
++
++int qcom_scm_qseecom_app_shutdown(u32 app_id, u64 *result, u64 *resp_type)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = QSEECOM_TZ_CMD_APP_SHUTDOWN;
++	desc.arginfo = QCOM_SCM_ARGS(1, QCOM_SCM_VAL);
++	desc.args[0] = app_id;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	if (result)
++		*result = res.result;
++	if (resp_type)
++		*resp_type = res.resp_type;
++	if (status)
++		return status;
++	return res.result == QSEECOM_RESULT_SUCCESS ? 0 : -EIO;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_shutdown);
++
++int qcom_scm_qseecom_app_region_notify(phys_addr_t buf_phys, size_t buf_size,
++				       u64 *result)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = QSEECOM_TZ_CMD_APP_REGION_NOTIFY;
++	desc.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL);
++	desc.args[0] = buf_phys;
++	desc.args[1] = buf_size;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	if (result)
++		*result = res.result;
++	if (status)
++		return status;
++	return res.result == QSEECOM_RESULT_SUCCESS ? 0 : -EIO;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_region_notify);
++
++int qcom_scm_qseecom_app_send_raw(u32 app_id, phys_addr_t req_phys,
++				  size_t req_size, phys_addr_t rsp_phys,
++				  size_t rsp_size, u64 *result,
++				  u64 *resp_type, u64 *data)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_TZ_APPS;
++	desc.svc = QSEECOM_TZ_SVC_APP_ID_PLACEHOLDER;
++	desc.cmd = QSEECOM_TZ_CMD_APP_SEND;
++	desc.arginfo = QCOM_SCM_ARGS(5, QCOM_SCM_VAL,
++				     QCOM_SCM_RW, QCOM_SCM_VAL,
++				     QCOM_SCM_RW, QCOM_SCM_VAL);
++	desc.args[0] = app_id;
++	desc.args[1] = req_phys;
++	desc.args[2] = req_size;
++	desc.args[3] = rsp_phys;
++	desc.args[4] = rsp_size;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	if (result)
++		*result = res.result;
++	if (resp_type)
++		*resp_type = res.resp_type;
++	if (data)
++		*data = res.data;
++	return status;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_send_raw);
++
+ /*
+  * We do not yet support re-entrant calls via the qseecom interface. To prevent
+  + any potential issues with this, only allow validated machines for now.
+@@ -2315,6 +2427,7 @@
+ 	{ .compatible = "qcom,mahua-crd" },
+ 	{ .compatible = "qcom,purwa-iot-evk" },
+ 	{ .compatible = "qcom,sc8180x-primus" },
++	{ .compatible = "qcom,sm8150-cdp" },
+ 	{ .compatible = "qcom,x1e001de-devkit" },
+ 	{ .compatible = "qcom,x1e80100-crd" },
+ 	{ .compatible = "qcom,x1e80100-qcp" },
+--- /home/Ximi/vayu-mx-linux/linux-liquorix-7.1/include/linux/firmware/qcom/qcom_scm.h.orig	2026-12-29 01:59:49.365460352 +0400
++++ /home/Ximi/vayu-mx-linux/linux-liquorix-7.1/include/linux/firmware/qcom/qcom_scm.h	2026-12-29 20:02:39.193221381 +0400
+@@ -172,6 +172,15 @@
+ int qcom_scm_qseecom_app_get_id(const char *app_name, u32 *app_id);
+ int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
+ 			      void *rsp, size_t rsp_size);
++int qcom_scm_qseecom_app_start(u32 mdt_len, u32 img_len, phys_addr_t phys_addr,
++			       u32 *app_id, u64 *result, u64 *resp_type);
++int qcom_scm_qseecom_app_shutdown(u32 app_id, u64 *result, u64 *resp_type);
++int qcom_scm_qseecom_app_region_notify(phys_addr_t buf_phys, size_t buf_size,
++				       u64 *result);
++int qcom_scm_qseecom_app_send_raw(u32 app_id, phys_addr_t req_phys,
++				  size_t req_size, phys_addr_t rsp_phys,
++				  size_t rsp_size, u64 *result,
++				  u64 *resp_type, u64 *data);
+ 
+ #else /* CONFIG_QCOM_QSEECOM */
+ 
+@@ -186,6 +195,37 @@
+ {
+ 	return -EINVAL;
+ }
++
++static inline int qcom_scm_qseecom_app_start(u32 mdt_len, u32 img_len,
++					     phys_addr_t phys_addr, u32 *app_id,
++					     u64 *result, u64 *resp_type)
++{
++	return -EINVAL;
++}
++
++static inline int qcom_scm_qseecom_app_shutdown(u32 app_id, u64 *result,
++						u64 *resp_type)
++{
++	return -EINVAL;
++}
++
++static inline int qcom_scm_qseecom_app_region_notify(phys_addr_t buf_phys,
++						     size_t buf_size,
++						     u64 *result)
++{
++	return -EINVAL;
++}
++
++static inline int qcom_scm_qseecom_app_send_raw(u32 app_id,
++						phys_addr_t req_phys,
++						size_t req_size,
++						phys_addr_t rsp_phys,
++						size_t rsp_size,
++						u64 *result, u64 *resp_type,
++						u64 *data)
++{
++	return -EINVAL;
++}
+ 
+ #endif /* CONFIG_QCOM_QSEECOM */
+ 

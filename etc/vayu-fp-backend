@@ -1,0 +1,80 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          vayu-fp-backend
+# Required-Start:    $local_fs $syslog dbus
+# Required-Stop:     $local_fs $syslog dbus
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Goodix TrustZone fingerprint backend for Poco X3 Pro (vayu)
+### END INIT INFO
+
+CHROOT=/opt/android-fp
+LST_BIN=/usr/local/bin/tz_listener_daemon
+LST_ROOT=/var/lib/tz-qsee-fingerprintd/templates
+DBUS_BIN=/usr/local/bin/vayu-fprint-dbus
+LST_PID=/run/tz_listener_daemon.pid
+RPMB_PID=/run/rpmb_daemon.pid
+FPD_PID=/run/vayu_fpd.pid
+DBUS_PID=/run/vayu_fprint_dbus.pid
+
+mount_chroot() {
+    mkdir -p "$CHROOT/dev" "$CHROOT/sys" "$CHROOT/proc" "$CHROOT/data/gf_data" "$CHROOT/data/vendor/goodix" "$LST_ROOT"
+    mountpoint -q "$CHROOT/dev"  || mount --bind /dev "$CHROOT/dev"
+    mountpoint -q "$CHROOT/sys"  || mount --bind /sys "$CHROOT/sys"
+    mountpoint -q "$CHROOT/proc" || mount --bind /proc "$CHROOT/proc"
+}
+
+start_svc() {
+    mount_chroot
+    if [ ! -f "$LST_PID" ] || ! kill -0 "$(cat "$LST_PID")" 2>/dev/null; then
+        start-stop-daemon --start --background --make-pidfile --pidfile "$LST_PID" \
+            --exec "$LST_BIN" -- "$LST_ROOT"
+    fi
+    if [ ! -f "$RPMB_PID" ] || ! kill -0 "$(cat "$RPMB_PID")" 2>/dev/null; then
+        start-stop-daemon --start --background --make-pidfile --pidfile "$RPMB_PID" \
+            --exec /usr/bin/env -- LD_PRELOAD=/vendor/lib64/libufs_query_shim.so \
+            /usr/sbin/chroot "$CHROOT" /system/bin/linker64 /rpmb_daemon
+    fi
+    sleep 1
+    if [ ! -f "$FPD_PID" ] || ! kill -0 "$(cat "$FPD_PID")" 2>/dev/null; then
+        start-stop-daemon --start --background --make-pidfile --pidfile "$FPD_PID" \
+            --exec /usr/bin/env -- LD_PRELOAD=/vendor/lib64/liblog.so:/vendor/lib64/libgk_props.so:/vendor/lib64/libqti-perfd-client.so \
+            /usr/sbin/chroot "$CHROOT" /system/bin/linker64 /vayu_fpd
+    fi
+    if [ ! -f "$DBUS_PID" ] || ! kill -0 "$(cat "$DBUS_PID")" 2>/dev/null; then
+        start-stop-daemon --start --background --make-pidfile --pidfile "$DBUS_PID" \
+            --exec /usr/bin/python3 -- "$DBUS_BIN"
+    fi
+}
+
+stop_svc() {
+    [ -f "$DBUS_PID" ] && start-stop-daemon --stop --quiet --pidfile "$DBUS_PID" --retry 3 && rm -f "$DBUS_PID"
+    [ -f "$FPD_PID" ]  && start-stop-daemon --stop --quiet --pidfile "$FPD_PID"  --retry 3 && rm -f "$FPD_PID"
+    [ -f "$RPMB_PID" ] && start-stop-daemon --stop --quiet --pidfile "$RPMB_PID" --retry 3 && rm -f "$RPMB_PID"
+    [ -f "$LST_PID" ]  && start-stop-daemon --stop --quiet --pidfile "$LST_PID"  --retry 3 && rm -f "$LST_PID"
+}
+
+case "$1" in
+    start)
+        start_svc
+        ;;
+    stop)
+        stop_svc
+        ;;
+    restart)
+        stop_svc
+        sleep 1
+        start_svc
+        ;;
+    status)
+        echo "tz_listener_daemon: $([ -f "$LST_PID" ] && kill -0 "$(cat "$LST_PID")" 2>/dev/null && echo running || echo stopped)"
+        echo "rpmb_daemon:        $([ -f "$RPMB_PID" ] && kill -0 "$(cat "$RPMB_PID")" 2>/dev/null && echo running || echo stopped)"
+        echo "vayu_fpd:           $([ -f "$FPD_PID" ] && kill -0 "$(cat "$FPD_PID")" 2>/dev/null && echo running || echo stopped)"
+        echo "vayu-fprint-dbus:   $([ -f "$DBUS_PID" ] && kill -0 "$(cat "$DBUS_PID")" 2>/dev/null && echo running || echo stopped)"
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status}"
+        exit 1
+        ;;
+esac
+exit 0
